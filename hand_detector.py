@@ -5,6 +5,39 @@ LOWER_SKIN = np.array([0, 20, 70], dtype=np.uint8)
 UPPER_SKIN = np.array([20, 255, 255], dtype=np.uint8)
 MIN_CONTOUR_AREA = 1500
 
+# Motion gating: a skin-colored blob only counts as a hand candidate if it is
+# ALSO moving. Static skin-toned background (wood furniture, walls, a second
+# person sitting still, etc.) will pass the color threshold but never pass
+# this, which is what the hardcoded pixel-patch hack was trying to paper over.
+MOTION_DIFF_THRESHOLD = 25     # per-pixel intensity diff to count as "moved"
+MOTION_DILATE_ITERS = 3        # grow motion mask so it comfortably covers the moving hand's skin blob
+_prev_gray = None
+
+
+def _compute_motion_mask(frame):
+    """Returns a binary mask of pixels that changed since the previous frame.
+    Resets cleanly if frame size changes (e.g. switching sources)."""
+    global _prev_gray
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    gray = cv2.GaussianBlur(gray, (21, 21), 0)
+
+    if _prev_gray is None or _prev_gray.shape != gray.shape:
+        _prev_gray = gray
+        return np.zeros(gray.shape, dtype=np.uint8)
+
+    diff = cv2.absdiff(_prev_gray, gray)
+    _prev_gray = gray
+    _, motion_mask = cv2.threshold(diff, MOTION_DIFF_THRESHOLD, 255, cv2.THRESH_BINARY)
+    motion_mask = cv2.dilate(motion_mask, np.ones((9, 9), np.uint8), iterations=MOTION_DILATE_ITERS)
+    return motion_mask
+
+
+def reset_motion_state():
+    """Call this when starting a new session/source so the first frame's
+    motion mask isn't computed against a stale previous frame."""
+    global _prev_gray
+    _prev_gray = None
+
 frontal_face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
 profile_face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_profileface.xml')
 
@@ -38,7 +71,6 @@ def detect_hand_regions(frame):
     roi_x2 = int(w * 0.85)
     roi_y1 = int(h * 0.15)
     roi_y2 = h
-    
 
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, LOWER_SKIN, UPPER_SKIN)
@@ -46,8 +78,7 @@ def detect_hand_regions(frame):
     full_mask = np.zeros_like(mask)
     full_mask[roi_y1:roi_y2, roi_x1:roi_x2] = mask[roi_y1:roi_y2, roi_x1:roi_x2]
     mask = full_mask
-    mask[640:700, 740:810] = 0
-    
+
     faces = detect_faces(frame)
     for (fx, fy, fw, fh) in faces:
         pad_top = int(fh * 0.2)
@@ -58,6 +89,11 @@ def detect_hand_regions(frame):
         x1 = max(0, fx - pad_sides)
         x2 = min(mask.shape[1], fx + fw + pad_sides)
         mask[y1:y2, x1:x2] = 0
+
+    # Motion mask is computed but NOT applied here — detection should still
+    # find a still hand. Motion is only used downstream to decide whether an
+    # "Active" classification should count as real movement.
+    motion_mask = _compute_motion_mask(frame)
 
     kernel = np.ones((5, 5), np.uint8)
     mask = cv2.erode(mask, kernel, iterations=2)
@@ -73,8 +109,22 @@ def detect_hand_regions(frame):
             x, y, w_box, h_box = cv2.boundingRect(cnt)
             boxes.append((x, y, w_box, h_box, area))
 
+    # NEW: reject candidates with negligible motion before they can compete
+    # for the top-2 slots, so a static background blob can't push out a
+    # real (moving) hand.
+    MIN_BOX_MOTION_RATIO = 0.08
+
+    motion_filtered = []
+    for (x, y, w_box, h_box, area) in boxes:
+        box_area = max(w_box * h_box, 1)
+        motion_crop = motion_mask[y:y+h_box, x:x+w_box]
+        motion_ratio = cv2.countNonZero(motion_crop) / box_area
+        if motion_ratio >= MIN_BOX_MOTION_RATIO:
+            motion_filtered.append((x, y, w_box, h_box, area))
+
+    boxes = motion_filtered
     boxes.sort(key=lambda b: b[4], reverse=True)
-    return [b[:4] for b in boxes], mask
+    return [b[:4] for b in boxes], mask, motion_mask
 
 
 def crop_hand_region(frame, box, target_size=(64, 64)):
@@ -105,7 +155,7 @@ if __name__ == "__main__":
         if not ret:
             break
         frame = cv2.flip(frame, 1)
-        boxes, mask = detect_hand_regions(frame)
+        boxes, mask, _ = detect_hand_regions(frame)
 
         for (x, y, w, h) in boxes[:2]:
             cv2.rectangle(frame, (x, y), (x+w, y+h), (0, 255, 0), 2)

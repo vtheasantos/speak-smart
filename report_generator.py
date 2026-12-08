@@ -3,11 +3,11 @@ import datetime
 import os
 
 def classify_rating(rate, ratio):
-    if 25 <= ratio <= 85:
+    if 35 <= ratio <= 60:
         return "Excellent", "Your active gesture ratio falls within the range observed in effective public speakers."
-    elif 15 <= ratio < 25 or 85 < ratio <= 92:
+    elif 25 <= ratio < 35 or 60 < ratio <= 75:
         return "Satisfactory", "Your gesture behavior is reasonably balanced but slightly outside the typical range of effective speakers."
-    elif ratio < 15:
+    elif ratio < 25:
         return "Needs Improvement", "Your active ratio is low, suggesting minimal hand gesturing."
     else:
         return "Needs Improvement", "Your active ratio is very high, suggesting constant or excessive gesturing."

@@ -3,18 +3,19 @@ import pickle
 import time
 import os
 import sys
-from hand_detector import detect_hand_regions, crop_hand_region
+from hand_detector import detect_hand_regions, crop_hand_region, reset_motion_state
 from extract_hog_features import extract_hog_from_image
 
 CLASS_NAMES = ["Absent", "Active"]
 PREVIEW_DURATION_SEC = 10  # how long to visually show a video file before going silent
 CONSISTENCY_FRAMES = 4     # frames a label must hold before counting as a confirmed gesture event
+MOTION_OVERLAP_THRESHOLD = 0.18
 
 with open("model/svm_model.pkl", "rb") as f:
     clf = pickle.load(f)
 
 
-def classify_frame(frame, boxes):
+def classify_frame(frame, boxes, motion_mask):
     """
     Classifies up to 2 detected hand regions. Returns:
     - overall_label: "Active" if EITHER hand is active, else "Absent"
@@ -22,13 +23,22 @@ def classify_frame(frame, boxes):
     """
     results = []
 
-    for box in boxes[:2]:  # process up to 2 hands
+    for box in boxes[:2]:
         crop = crop_hand_region(frame, box)
         if crop is None:
             continue
         features = extract_hog_from_image(crop).reshape(1, -1)
         pred = clf.predict(features)[0]
         label = CLASS_NAMES[pred]
+
+        if label == "Active":
+            x, y, w, h = box
+            box_area = max(w * h, 1)
+            motion_crop = motion_mask[y:y+h, x:x+w]
+            motion_overlap = cv2.countNonZero(motion_crop) / box_area
+            if motion_overlap < MOTION_OVERLAP_THRESHOLD:
+                label = "Absent"  # SVM thinks it's a hand-shaped/active pose, but nothing here is actually moving
+
         results.append((label, box))
 
     if not results:
@@ -52,6 +62,8 @@ def run_session(source, is_video_file=False):
     if not cap.isOpened():
         print(f"Error: could not open source {source}")
         return None, None, None
+
+    reset_motion_state()
 
     frame_log = []
     gesture_transitions = 0
@@ -88,9 +100,8 @@ def run_session(source, is_video_file=False):
         if not is_video_file:
             frame = cv2.flip(frame, 1)
 
-        boxes, _ = detect_hand_regions(frame)
-        label, hand_results = classify_frame(frame, boxes)
-        frame_log.append(label)
+        boxes, _, motion_mask = detect_hand_regions(frame)
+        label, hand_results = classify_frame(frame, boxes, motion_mask)
 
         if label == "Active" and is_video_file:
             print(f"\n[DEBUG] Frame {frame_index} classified Active. Boxes: {[b for _, b in hand_results]}")
@@ -105,6 +116,8 @@ def run_session(source, is_video_file=False):
             if label == "Active":
                 gesture_transitions += 1
             confirmed_label = label
+
+        frame_log.append(confirmed_label)   # debounced label, not the raw per-frame one
 
         for hand_label, (x, y, w, h) in hand_results:
             color = (0, 255, 0) if hand_label == "Active" else (0, 165, 255)  # green=Active, orange=Absent
