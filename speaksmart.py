@@ -158,7 +158,7 @@ def choose_source():
     choice = input("Enter 1 or 2: ").strip()
 
     if choice == "1":
-        return 0, False
+        return 1, False
     elif choice == "2":
         path = input("Enter path to video file: ").strip()
         if not os.path.exists(path):
