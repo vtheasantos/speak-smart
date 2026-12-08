@@ -159,9 +159,17 @@ def run_session(source, is_video_file=False):
 
     if not frame_log:
         print("No frames processed.")
-        return None, None, None
+        return None, None, None, None
 
-    return frame_log, gesture_rate, active_ratio
+    if gesture_transitions > 0:
+        total_active_seconds = (active_ratio / 100) * elapsed_min * 60
+        avg_gesture_duration_sec = total_active_seconds / gesture_transitions
+    else:
+        avg_gesture_duration_sec = 0
+
+    session_duration_sec = time.time() - start_time if not is_video_file else frame_index / video_fps
+
+    return frame_log, gesture_rate, active_ratio, avg_gesture_duration_sec, session_duration_sec
 
 
 def choose_source():
@@ -188,13 +196,14 @@ if __name__ == "__main__":
     if source is None:
         exit()
 
-    log, rate, ratio = run_session(source, is_video_file=is_video)
+    log, rate, ratio, avg_duration, session_duration = run_session(source, is_video_file=is_video)
 
     if log is not None:
-        print(f"\nSession ended. Gesture rate: {rate:.1f}/min, Active ratio: {ratio:.1f}%")
+        print(f"\nSession ended. Duration: {session_duration:.1f}s, Gesture rate: {rate:.1f}/min, "
+              f"Active ratio: {ratio:.1f}%, Avg gesture duration: {avg_duration:.1f}s")
         import report_generator
         label = None
         if is_video:
             video_name = os.path.splitext(os.path.basename(source))[0]
             label = video_name
-        report_generator.generate_report(rate, ratio, label=label)
+        report_generator.generate_report(rate, ratio, avg_duration, session_duration, label=label)

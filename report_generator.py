@@ -12,7 +12,7 @@ def classify_rating(rate, ratio):
     else:
         return "Needs Improvement", "Your active ratio is very high, suggesting constant or excessive gesturing."
 
-def generate_report(gesture_rate, active_ratio, output_path=None, label=None):
+def generate_report(gesture_rate, active_ratio, avg_gesture_duration_sec=0, session_duration_sec=0, output_path=None, label=None):
     """
     label: optional short tag (e.g. "absent_test", "ted_cuddy") to make the
     filename identifiable instead of a bare timestamp.
@@ -37,8 +37,15 @@ def generate_report(gesture_rate, active_ratio, output_path=None, label=None):
     pdf.set_font("Helvetica", "B", 13)
     pdf.cell(0, 8, "Metrics", ln=True)
     pdf.set_font("Helvetica", "", 11)
+    duration_text = (
+        f"{session_duration_sec:.1f} sec"
+        if session_duration_sec < 60
+        else f"{session_duration_sec / 60:.1f} min"
+    )
+    pdf.cell(0, 8, f"Session Duration: {duration_text}", ln=True)
     pdf.cell(0, 8, f"Gesture Rate: {gesture_rate:.1f} gestures/min", ln=True)
     pdf.cell(0, 8, f"Active Ratio: {active_ratio:.1f}%", ln=True)
+    pdf.cell(0, 8, f"Avg. Gesture Duration: {avg_gesture_duration_sec:.1f}s", ln=True)
 
     pdf.ln(5)
     pdf.set_font("Helvetica", "B", 13)
@@ -63,4 +70,4 @@ def generate_report(gesture_rate, active_ratio, output_path=None, label=None):
 
 
 if __name__ == "__main__":
-    generate_report(gesture_rate=15.0, active_ratio=55.0)
+    generate_report(gesture_rate=15.0, active_ratio=55.0, avg_gesture_duration_sec=3.2, session_duration_sec=300)
