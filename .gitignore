@@ -4,3 +4,4 @@ __pycache__
 raw_videos
 .DS_Store
 reports
+train_cnn.py
