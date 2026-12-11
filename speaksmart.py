@@ -187,6 +187,15 @@ def choose_source():
         return None, None
 
 
+def format_duration(seconds):
+    """Format session duration in a compact, readable way."""
+    if seconds >= 60:
+        minutes = int(seconds // 60)
+        remaining_seconds = seconds % 60
+        return f"{minutes}m {remaining_seconds:.1f}s"
+    return f"{seconds:.1f}s"
+
+
 if __name__ == "__main__":
     source, is_video = choose_source()  # Select webcam or video input before starting.
     if source is None:
@@ -195,8 +204,14 @@ if __name__ == "__main__":
     log, rate, ratio, avg_duration, session_duration = run_session(source, is_video_file=is_video)  # Runs the session and returns its metrics.
 
     if log is not None:
-        print(f"\nSession ended. Duration: {session_duration:.1f}s, Gesture rate: {rate:.1f}/min, "
-              f"Active ratio: {ratio:.1f}%, Avg gesture duration: {avg_duration:.1f}s")
+        print("\n" + "=" * 40)
+        print("\t     SESSION SUMMARY")
+        print("=" * 40)
+        print(f"{'Duration:':<24}{format_duration(session_duration)}")
+        print(f"{'Gesture rate:':<24}{rate:.1f} gestures/min")
+        print(f"{'Active ratio:':<24}{ratio:.1f}%")
+        print(f"{'Avg gesture duration:':<24}{avg_duration:.1f}s")
+        print("=" * 40)
         import report_generator  # Loads report creation only after a session runs.
         label = None  # Uses no filename label for live sessions.
         if is_video:
